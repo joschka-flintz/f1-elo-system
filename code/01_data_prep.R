@@ -77,8 +77,14 @@ results %<>%
 
 #______________________________________________________________________
 
-results %>% 
-  saveRDS("data/processed/race_data.rds")
+# add season 2025 and 2026
+race_data_2025_2026 <- readRDS("data/processed/race_data_2025_2026.rds")
 
-rm(results)
+results <- bind_rows(results, race_data_2025_2026)
+#______________________________________________________________________
+
+# save
+results %>% saveRDS("data/processed/race_data_final.rds")
+
+rm(results, race_data_2025_2026)
 

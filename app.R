@@ -11,7 +11,7 @@ library(ggthemes)
 library(shinycssloaders)
 library(quarto)
 
-data_base <- readRDS("data/processed/race_data.rds")
+data_base <- readRDS("data/processed/race_data_final.rds")
 source("code/compute_team_rating.R")
 source("code/compute_driver_elo_change_in_race.R")
 source("code/compute_drivers_elo.R")
@@ -82,8 +82,8 @@ ui <- fluidPage(
       sliderInput("season_range", 
                   label = "Select Season Range", 
                   min = 1950, 
-                  max = 2024,  # Adjust this based on available data
-                  value = c(1950, 2024),  # Default range
+                  max = 2026,  # Adjust this based on available data
+                  value = c(1950, 2026),  # Default range
                   step = 1,  # Steps of 1 year
                   sep = ""),
       numericInput("elo_start", "Initial ELO Value", value = 1000, min = 500, max = 2000),
@@ -295,7 +295,7 @@ server <- function(input, output, session) {
       # round only after finding the peak, so near-equal ratings don't tie
       mutate(rank = row_number(),
              elo = round(elo)) %>%
-      select(Rank = rank, Driver, ELO = elo, `Peak at Race` = race_number)
+      select(Rank = rank, Driver, ELO = elo, `In Race` = race_number)
 
   })
   #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _

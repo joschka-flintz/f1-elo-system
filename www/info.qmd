@@ -13,10 +13,14 @@ comparing them with everybody would mostly reward whoever had the best car. The 
 duels but weights each one by how strong the two drivers' cars were. Beating someone in a much faster car
 earns a lot, and beating someone in a much slower car earns very little.
 
-The data used to run this system is provided by [Vopani](https://www.kaggle.com/rohanrao) and available on
+The data covers every World Championship Grand Prix from 1950 to 2026. The results up to 2024 are provided
+by [Vopani](https://www.kaggle.com/rohanrao) and available on
 [Kaggle](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020). Big thanks to
-him for collecting and sharing the data. The Indianapolis 500, which counted towards the World Championship
-from 1950 to 1960 but was contested by an almost entirely separate field, is excluded.
+him for collecting and sharing the data. The results of the 2025 and 2026 seasons were taken from the race
+reports on [Wikipedia](https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship) and brought into
+the same format. Only Grand Prix results are used; sprint races are not part of the system. The
+Indianapolis 500, which counted towards the World Championship from 1950 to 1960 but was contested by an
+almost entirely separate field, is excluded.
 
 The computation has three steps: (1) rate each constructor's car, (2) compute the Elo change of every
 duel, and (3) combine the duels of a race into one rating update per driver.

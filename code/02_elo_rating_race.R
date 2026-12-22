@@ -42,7 +42,7 @@ own_theme <-
 #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 # load data
-data_base <- readRDS("data/processed/race_data.rds")
+data_base <- readRDS("data/processed/race_data_final.rds")
 #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 elo_output <- compute_drivers_elo(data_base,

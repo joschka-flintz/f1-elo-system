@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>quarto-input627ee6568e7fdd18</title>
+<title>quarto-input8494c93055007a5</title>
 <style>
 code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
@@ -76,7 +76,7 @@ window.Quarto = {
 
 
 <p>This app ranks Formula 1 drivers with a simple Elo system. The basic idea: in every race, each driver who finished competes in a <strong>duel</strong> against every other finisher, and whoever finishes ahead wins the duel. Comparing drivers only with their teammates would ignore most of the information in a race result, while comparing them with everybody would mostly reward whoever had the best car. The system therefore uses all duels but weights each one by how strong the two drivers’ cars were. Beating someone in a much faster car earns a lot, and beating someone in a much slower car earns very little.</p>
-<p>The data used to run this system is provided by <a href="https://www.kaggle.com/rohanrao">Vopani</a> and available on <a href="https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020">Kaggle</a>. Big thanks to him for collecting and sharing the data. The Indianapolis 500, which counted towards the World Championship from 1950 to 1960 but was contested by an almost entirely separate field, is excluded.</p>
+<p>The data covers every World Championship Grand Prix from 1950 to 2026. The results up to 2024 are provided by <a href="https://www.kaggle.com/rohanrao">Vopani</a> and available on <a href="https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020">Kaggle</a>. Big thanks to him for collecting and sharing the data. The results of the 2025 and 2026 seasons were taken from the race reports on <a href="https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship">Wikipedia</a> and brought into the same format. Only Grand Prix results are used; sprint races are not part of the system. The Indianapolis 500, which counted towards the World Championship from 1950 to 1960 but was contested by an almost entirely separate field, is excluded.</p>
 <p>The computation has three steps: (1) rate each constructor’s car, (2) compute the Elo change of every duel, and (3) combine the duels of a race into one rating update per driver.</p>
 <section id="constructor-performance-rating" class="level3">
 <h3 class="anchored" data-anchor-id="constructor-performance-rating">1. Constructor Performance Rating</h3>
