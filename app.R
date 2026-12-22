@@ -45,7 +45,35 @@ palette_11 <- c(
 #__________________________________________________________________________
 
 ui <- fluidPage(
-  
+
+  tags$head(tags$script(HTML("
+    // Sets the height of the 'About' iframe to the height of its content and
+    // updates it whenever the content changes size (e.g. when the formulas
+    // have rendered or the tab is shown), so the iframe never scrolls itself
+    function resizeInfoFrame(frame) {
+      var doc = frame.contentDocument;
+      if (!doc) return;
+      var setHeight = function() {
+        var h = doc.body.getBoundingClientRect().height;
+        if (h > 0) frame.style.height = Math.ceil(h) + 40 + 'px';
+      };
+      setHeight();
+      if (window.ResizeObserver) new ResizeObserver(setHeight).observe(doc.body);
+    }
+    // Fixed table headers float above the page, so they would also show up
+    // in other tabs: when the tab changes, enable them only for visible tables
+    $(document).on('shown.bs.tab', function() {
+      if (!($.fn.dataTable && $.fn.dataTable.FixedHeader)) return;
+      $.each($.fn.dataTable.tables(), function(i, table) {
+        var dt = $(table).DataTable();
+        if (dt.fixedHeader) {
+          dt.fixedHeader.enable($(table).is(':visible'));
+          dt.fixedHeader.adjust();
+        }
+      });
+    });
+  "))),
+
   titlePanel("F1 Driver ELO System"),
   
   sidebarLayout(
@@ -145,11 +173,14 @@ ui <- fluidPage(
         tabPanel("About the ELO System",
                  fluidRow(
                    column(12,
+                          # height adapts to the content (see script in
+                          # the page head), so only the page scrolls
                           tags$iframe(
-                            src = "info.html",         # Shiny looks in /www/ automatically
+                            src = "info.html",  # Shiny looks in /www/ automatically
                             width = "100%",
-                            height = "2200px",          # Adjust as needed
-                            style = "border: none;"
+                            scrolling = "no",
+                            style = "border: none; overflow: hidden;",
+                            onload = "resizeInfoFrame(this)"
                           )
                    )
                  )
@@ -271,25 +302,24 @@ server <- function(input, output, session) {
   
   output$elo_table <- renderDT({
     
+    # full-length table (page scrolls, not the table); the header stays
+    # visible at the top of the window while scrolling
     datatable(drivers_elo(),
               rownames = FALSE,
-              options = list(#pageLength = 15,
-                              bPaginate = FALSE,
-                              #fillContainer = TRUE,
-                              info = FALSE,
-                              scrollX = FALSE,
-                              scrollY = '600px'))
+              extensions = "FixedHeader",
+              options = list(bPaginate = FALSE,
+                             info = FALSE,
+                             fixedHeader = TRUE))
   })
   
   output$elo_peak_table <- renderDT({
     
     datatable(drivers_peak_elo(),
               rownames = FALSE,
-              options = list(#pageLength = 15,
-                             bPaginate = FALSE,
+              extensions = "FixedHeader",
+              options = list(bPaginate = FALSE,
                              info = FALSE,
-                             scrollX = FALSE,
-                             scrollY = '600px'))
+                             fixedHeader = TRUE))
   })
   #__________________________________________________________________
   #__________________________________________________________________
@@ -453,8 +483,7 @@ server <- function(input, output, session) {
               class = "compact stripe hover",
               options = list(bPaginate = FALSE,
                              searching = FALSE,
-                             info = FALSE,
-                             scrollY = "600px"),
+                             info = FALSE),
               escape = FALSE,
               colnames = c("Opponent", "Pos.", "Team<br>Rating", "Elo",
                            "Driver<br>Stake", "Opponent<br>Stake",
