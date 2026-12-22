@@ -98,6 +98,7 @@ ui <- fluidPage(
                    ),
                    column(9,
                           h3("Driver Performance in Selected Race"),
+                          uiOutput("race_detail_summary"),
                           withSpinner(DTOutput("race_detail_table"))
                           )
                    )
@@ -175,20 +176,31 @@ server <- function(input, output, session) {
       data_base %>%
       filter(year >= input$season_range[1] & year <= input$season_range[2])
     
-    compute_drivers_elo(
+    # parameters of this run, stored with the results so that the race
+    # details and plots stay consistent even if the inputs change afterwards
+    params <- list(elo_start = input$elo_start,
+                   elo_pot = input$elo_pot,
+                   z = input$z,
+                   r = input$r,
+                   avg_change = input$avg_change,
+                   season_alpha = input$season_alpha)
+
+    results <- compute_drivers_elo(
       data = filtered_data,
       race_ID = "raceId",
       driver_ID = "driverRef",
       constructor_ID = "constructorRef",
-      elo_start_value = input$elo_start,
-      elo_pot = input$elo_pot,
-      z = input$z,
-      r = input$r,
-      avg_elo_change_of_duels = input$avg_change,
-      season_weight_alpha = input$season_alpha,
+      elo_start_value = params$elo_start,
+      elo_pot = params$elo_pot,
+      z = params$z,
+      r = params$r,
+      avg_elo_change_of_duels = params$avg_change,
+      season_weight_alpha = params$season_alpha,
       n_ref = n_ref_season
     )
-    
+
+    c(results, list(params = params))
+
   })
   #_________________________________________________________________
   #_________________________________________________________________
@@ -332,88 +344,121 @@ server <- function(input, output, session) {
     
   })
   
-  # Render a table based on selected season, round, and driver
-  output$race_detail_table <- renderDT({
-    req(input$generate_detail)
-    req(elo_results())
-    
-    isolate({
-      
+  # Compute the duels of the selected driver in the selected race
+  race_detail <- eventReactive(input$generate_detail, {
+    req(elo_results(), input$detail_season, input$detail_round,
+        input$detail_driver)
+
+    params <- elo_results()$params
+
       selected_race_data <-
         elo_results()$race_data %>%
         filter(year == input$detail_season,
                round == input$detail_round,
                !is.na(position)
-               )
+               ) %>%
+        # drivers who shared cars: keep best position, as in the computation
+        arrange(position) %>%
+        distinct(driverRef, .keep_all = TRUE)
       
       # create race 0 with starting elo for computations in first race
       elo_base <- 
         elo_results()$race_data %>% 
         distinct(driverRef, .keep_all = TRUE) %>% 
         mutate(raceId = 0,
-               elo = input$elo_start)
+               elo = params$elo_start)
       
       selected_elo_data <-
         elo_results()$race_data %>%
         bind_rows(elo_base) %>%
         filter(raceId < unique(selected_race_data$raceId)) %>% 
         filter(driverRef %in% selected_race_data$driverRef) %>% 
-        group_by(driverRef) %>% 
-        filter(raceId == max(raceId))
-      
+        group_by(driverRef) %>%
+        filter(raceId == max(raceId)) %>%
+        slice(1) %>%  # drivers who shared cars appear twice per race
+        ungroup()
+
       drivers_elo_change <- 
         compute_driver_elo_change_in_race(
           driver = input$detail_driver,
           race_data = selected_race_data,
           elo_data = selected_elo_data,
-          z = input$z,
-          r = input$r,
-          elo_pot = input$elo_pot,
+          z = params$z,
+          r = params$r,
+          elo_pot = params$elo_pot,
           season_weight =
             elo_results()$season_weights %>%
             filter(year == input$detail_season) %>%
             pull(season_weight)
         )
-      
-      # make table nicer
-      #__________________
-      drivers_elo_change %<>%
-        mutate(
-          across(c(driver_team_rating, opponent_team_rating, season_weight),
-                 ~ round(.x, 3)),
-          across(c(driver_elo, opponent_elo, driver_elo_input, 
-                   opponent_elo_input, driver_elo_delta),
-                 ~ round(.x, 2))
-        ) %>% 
-        left_join(selected_race_data %>% 
-                    distinct(driverRef, .keep_all = TRUE) %>% 
-                    mutate(driver_name = paste0(forename, " ", surname)) %>% 
-                    select(driverRef, driver_name),
-                  by = c("driver" = "driverRef")) %>% 
-        left_join(selected_race_data %>% 
-                    distinct(driverRef, .keep_all = TRUE) %>% 
-                    mutate(opponent_name = paste0(forename, " ", surname)) %>% 
-                    select(driverRef, opponent_name),
-                  by = c("opponent" = "driverRef")) %>% 
-        select(driver_name, driver_team_rating, driver_elo, driver_elo_input,
-               opponent_name, opponent_team_rating, opponent_elo, opponent_elo_input,
-               driver_position, opponent_position, season_weight,
-               driver_elo_delta)
-      
-      datatable(drivers_elo_change,
-                options = list(bPaginate = FALSE,
-                               searching = FALSE,
-                               info = FALSE,
-                               scrollY = "600px",
-                               scrollX = "600px"),
-                escape = FALSE,
-                colnames = c("Driver", "Driver<br>Team Rating", "Driver<br>Elo",
-                             "Driver<br>Elo Input", 
-                             "Opponent", "Opponent<br>Team Rating", "Opponent<br>Elo",
-                             "Opponent<br>Elo Input",
-                             "Driver<br>Position", "Opponent<br>Position",
-                             "Season<br>Weight", "Driver<br>Elo Change"))
-    })
+
+      # names of drivers in the race
+      race_names <-
+        selected_race_data %>%
+        distinct(driverRef, .keep_all = TRUE) %>%
+        mutate(name = paste0(forename, " ", surname)) %>%
+        select(driverRef, name)
+
+      # driver's elo after the race (as used in the rankings)
+      elo_after <-
+        selected_race_data$elo[selected_race_data$driverRef ==
+                                 input$detail_driver][1]
+
+      list(
+        duels = drivers_elo_change %>%
+          left_join(race_names, by = c("opponent" = "driverRef")),
+        driver_name = race_names$name[race_names$driverRef ==
+                                        input$detail_driver],
+        elo_after = elo_after
+      )
+
+  })
+
+  # Summary line with the values that are the same for every duel
+  output$race_detail_summary <- renderUI({
+
+    detail <- race_detail()
+    duels <- detail$duels
+
+    elo_before <- duels$driver_elo[1]
+    elo_change <- detail$elo_after - elo_before
+
+    p(
+      strong(detail$driver_name),
+      sprintf(" · Position %d · Team rating %.3f · Season weight %.2f",
+              duels$driver_position[1], duels$driver_team_rating[1],
+              duels$season_weight[1]),
+      br(),
+      sprintf("Elo %.0f → %.0f (%+.2f)",
+              elo_before, detail$elo_after, elo_change)
+    )
+
+  })
+
+  # One row per opponent, ordered by finishing position
+  output$race_detail_table <- renderDT({
+
+    duels <-
+      race_detail()$duels %>%
+      arrange(opponent_position) %>%
+      mutate(across(c(opponent_elo), ~ round(.x)),
+             across(c(opponent_team_rating), ~ round(.x, 3)),
+             across(c(driver_elo_input, opponent_elo_input, driver_elo_delta),
+                    ~ round(.x, 2))) %>%
+      select(name, opponent_position, opponent_team_rating, opponent_elo,
+             driver_elo_input, opponent_elo_input, driver_elo_delta)
+
+    datatable(duels,
+              rownames = FALSE,
+              class = "compact stripe hover",
+              options = list(bPaginate = FALSE,
+                             searching = FALSE,
+                             info = FALSE,
+                             scrollY = "600px"),
+              escape = FALSE,
+              colnames = c("Opponent", "Pos.", "Team<br>Rating", "Elo",
+                           "Driver<br>Stake", "Opponent<br>Stake",
+                           "Elo<br>Change"))
   })
   #____________________________________________________________________
   #____________________________________________________________________
@@ -567,7 +612,7 @@ server <- function(input, output, session) {
       plot_data %>% 
       distinct(driverRef, .keep_all = TRUE) %>% 
       mutate(race_number = 0,
-             elo = input$elo_start)
+             elo = elo_results()$params$elo_start)
     
     plot_data %<>%
       bind_rows(elo_race_zero) %>% 
