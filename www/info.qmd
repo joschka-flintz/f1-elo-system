@@ -4,70 +4,186 @@ format: html
 #theme: none
 #highlight: false
 #css: "www/clean.css"
---- 
+---
 
-This simple Elo system works by two drivers competing against each other in a duel (race). In each duel, both drivers contribute a certain amount of their Elo points to a shared pot. Importantly, the stronger driver contributes more points than the weaker one. The driver who has finished the race in front of the other one wins the pot. As consequence, the loser of the duel looses the Elo points he has invested while the winner recovers his investment and gains the opponent's Elo input. By not only including intra-team duels but also duels between drivers of different constructors, in each race, each driver competes against every other driver in a duel. 
+This app ranks Formula 1 drivers with a simple Elo system. The basic idea: in every race, each driver
+who finished competes in a **duel** against every other finisher, and whoever finishes ahead wins the duel.
+Comparing drivers only with their teammates would ignore most of the information in a race result, while
+comparing them with everybody would mostly reward whoever had the best car. The system therefore uses all
+duels but weights each one by how strong the two drivers' cars were. Beating someone in a much faster car
+earns a lot, and beating someone in a much slower car earns very little.
 
-The data used to run this system is provided by [Vopani](https://www.kaggle.com/rohanrao) and available on [Kaggle](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020). Big thanks to him for collecting and sharing the data.
+The data used to run this system is provided by [Vopani](https://www.kaggle.com/rohanrao) and available on
+[Kaggle](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020). Big thanks to
+him for collecting and sharing the data. The Indianapolis 500, which counted towards the World Championship
+from 1950 to 1960 but was contested by an almost entirely separate field, is excluded.
+
+The computation has three steps: (1) rate each constructor's car, (2) compute the Elo change of every
+duel, and (3) combine the duels of a race into one rating update per driver.
 
 
-### Constructor Performance Rating
+### 1. Constructor Performance Rating
 
-In order to account for the performance differences between cars, I compute a simple constructor rating which is factored in when computing the drivers' Elo gains and losses from a duel. Specifically, for each race $i$, I calculate the average finishing position of all cars of a constructor ($TP_{c,i}$) and set it relative to the total number of cars that have finished the race ($F_i$). Then a team's performance rating ($TR_{c,i}$) in a given race is determined by the average of the team's relative average finishing position ($\tilde{TP}_{c, i}$) in the three races before and after the race, as well as the race itself ($\mathcal{W}_i$). The rating is supposed to reflect the general performance level of a constructor's car with values closer to zero indicating a strong car and values close to one a weak car.
+To account for differences between cars, I compute a simple constructor rating. For each race $i$, I take
+the average finishing position $TP_{c,i}$ of all cars of constructor $c$ that finished the race and set it
+relative to the number of classified finishers $F_i$:
 
 $$
 \tilde{TP}_{c, i} = \frac{TP_{c, i}}{F_i}
 $$
 
-$$
-\mathcal{W}_i = \left\{ i + k \mid -3 \leq k \leq 3, \text{ and race } i + k \text{ exists} \right\}
-$$
+Because a single race is noisy (a bad strategy, a crash of the lead car), the constructor's rating
+$TR_{c,i}$ is the average of this value over a window $\mathcal{W}_{c,i}$ consisting of the race itself and up
+to three of the constructor's races before and after it within the same season. The window does not
+reach into the previous or next season, since cars can change significantly between seasons. Races in which none of the
+constructor's cars finished are skipped.
 
 $$
-TR_{c, i} = \frac{1}{|\mathcal{W}_i|} \sum_{j \in \mathcal{W}_i} \tilde{TP}_{c, j}
+TR_{c, i} = \frac{1}{|\mathcal{W}_{c,i}|} \sum_{m \in \mathcal{W}_{c,i}} \tilde{TP}_{c, m}
 $$
 
-Obviously, the constructor rating measure is inherently flawed since a driver's ability has a direct impact on his team's rating. However, under the (realistic) assumption that better drivers sort to better teams and vice versa, the team rating overstates/understates the true capacity of a good/bad team. This leads to smaller Elo gains for good drivers and smaller Elo losses for weaker drivers, rendering the results rather conservative. With this argument, I consider the issue "solved".
+The rating lies between 0 and 1. **Values close to 0 indicate a strong car** (the team's cars usually finish
+near the front), values close to 1 a weak car.
 
-### Driver vs. Opponent
+The measure is admittedly imperfect, because a driver's own results feed into their team's rating. Under
+the realistic assumption that better drivers tend to end up in better teams, a strong driver makes their car
+look better than it is, and a weak driver makes theirs look worse. As a result, strong drivers earn somewhat
+less for their wins and weak drivers lose somewhat less for their defeats. The ratings are therefore
+compressed towards the middle: they tend to understate the differences between drivers rather than
+exaggerate them. Teammate duels are not affected by this, because both drivers share the same car rating.
 
-In a race, every driver competes against every other driver in a duel. The driver who finishes in front of his opponent wins the duel and the corresponding Elo pot. Every duel has a pot of $A$ elo points, which are contributed by both drivers at different shares, depending on their current Elo ratings $E_{r-1}$. A driver's elo input share $s^d_r$ is computed following 
+
+### 2. Duel: Driver vs. Opponent
+
+Each duel is played for a pot of $A$ Elo points. Both drivers pay into the pot, and the **higher-rated driver
+pays more**. Driver $d$'s share of the pot against opponent $o$ depends on both drivers' Elo ratings
+before the race, $E^d$ and $E^o$:
 
 $$
-s^d_i = \frac{A^{(E^d_{i-1} / z)}}{(A^{(E^d_{i-1} / z)} + A^{(E^o_{i-1} / z)})}  
+s^d = \frac{A^{E^d / z}}{A^{E^d / z} + A^{E^o / z}}
+    = \frac{1}{1 + A^{(E^o - E^d)/z}}
 $$
 
-with $d$ and $o$ indicating "driver" and "opponent", and $z$ reflecting the importance of the competitors' current Elo rating. As consequence, the change in a driver's Elo rating after a duel is given by
+This share can be read as the probability the system assigns to $d$ beating $o$. The parameter $z$ sets the
+scale of the rating: if $d$ is rated $z$ points higher than $o$, $d$ pays $A$ times as much into the pot as $o$
+(odds of $A$ to 1). Note that $A$ appears twice: as the size of the pot and as the base of the exponent. With
+$A = 10$ and $z = 400$, this is exactly the formula used in chess.
+
+The winner of the duel takes the pot. The Elo change of driver $d$ is
 
 $$
-\Delta E^d_i = (\mathbf{1}^d_{victory, i} \times A - s^d_i \times A) \times k .
+\Delta E^d = \left(\mathbf{1}^d_{\text{win}} \cdot A - s^d \cdot A\right) \cdot k ,
 $$
 
-$k$ factors in the strength of the drivers' teams and is given by 
+where $\mathbf{1}^d_{\text{win}}$ is 1 if $d$ finished ahead of $o$ and 0 otherwise. Without the factor $k$, the
+winner would gain exactly what the loser paid in, and the loser would lose their stake. A duel is always
+zero-sum: whatever $d$ gains, $o$ loses.
+
+**The car factor $k$.** $k$ scales each duel by how surprising its outcome is, given the two cars. With
+$R_d$ and $R_o$ the constructor ratings of the two drivers (lower is better):
 
 $$
-k = 
+k =
 \begin{cases}
-  \min\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), & \text{if driver of better team has won}  \\
-  \max\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), & \text{if driver of weaker team has won}
+  \min\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), & \text{if the driver of the better car (lower } R\text{) wins}  \\[6pt]
+  \max\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), & \text{if the driver of the weaker car (higher } R\text{) wins}
 \end{cases}
 $$
 
-Essentially, each drivers' team rating is divided by the sum of the team ratings of both competitors. In case the driver of the team with a higher rating wins the duel, the Elo gains of the winner and losses of the loser are weighted by the smaller ratio, leading to smaller Elo changes because the result is expected given the cars' performance levels. The other way around, if the driver of the weaker team wins, the Elo changes are weighted by the larger ratio, leading to greater increases and reductions in Elo due to the greater achievement of the weaker constructor's driver/ the poorer performance of the better team's driver. If two teammates compete against each other, $k$ is always set to $0.5$. $r$ determines the amount of points that can be gained and lost in unequal duels. With increasing $r$, drivers who win in dominant cars earn fewer Elo points, while those who lose in inferior machinery lose fewer points. The other way around, when a drivers of a weak team wins a duel, they experience a larger Elo gain, while the losing driver from the stronger team suffers a larger deduction.
+The two fractions add up to 1, so $k$ lies between 0 and 1. If the driver in the better car wins, the result
+was expected and $k$ is small: the winner gains little and the loser loses little. If the driver in the weaker
+car wins, $k$ is large and the Elo changes are big, rewarding the achievement of the underdog and penalizing
+the driver who lost despite having the better car. **Teammates** have the same constructor rating, so $k = 0.5$
+for every teammate duel.
 
-### Implementation
+The exponent $r$ controls how strongly car differences matter. With $r = 0$, every duel has $k = 0.5$ and cars
+are ignored. The larger $r$, the closer $k$ moves to 0 or 1 in duels between unequal cars, i.e. the less a win
+in a dominant car is worth and the more a win in an inferior car is worth.
+
+**Example** (with $A = 10$, $z = 500$, $r = 3$). Driver $d$ is rated 1100, opponent $o$ 1000. $d$ pays
+$s^d \cdot A = 6.13$ points into the pot, $o$ pays $3.87$. $d$'s car has a rating of 0.2, $o$'s a rating of 0.5,
+which gives $k = 0.06$ or $k = 0.94$.
+
+| Outcome | Elo change of $d$ | Elo change of $o$ |
+|:--|--:|--:|
+| $d$ (better car) finishes ahead | +0.23 | −0.23 |
+| $o$ (weaker car) finishes ahead | −5.76 | +5.76 |
+| Same duel between teammates ($k = 0.5$), $d$ ahead | +1.93 | −1.93 |
+| Same duel between teammates ($k = 0.5$), $o$ ahead | −3.07 | +3.07 |
+
+The *Race Details* tab shows these quantities for every duel of a selected driver in a selected race.
 
 
-To compute the Elo system, I iterate through each race, calculate the Elo changes for each driver
-by either summing up or averaging the Elo gains/losses of each duel a driver participated in, and update their ratings before moving on to the next event. Using averages bears the advantage of eliminating bias arising from different numbers of duels between drivers. Crucially, I only construct duels between drivers who finished the race. Drivers who did not finish (DNFs) are excluded entirely, as the reason for their retirement is often unclear in the data. In the data, DNFs are indicated by missing values in the position column. However, this approach introduces some imprecision: for example, a driver who retires just a few laps before the end may still be assigned a finishing position. This occurred for example with Max Verstappen in Bahrain 2022, where he retired due to mechanical issues shortly before the finish but is still listed in 19th place.
+### 3. Updating the Ratings After a Race
 
-<!-- While this system allows for inter-constructor competition and thus, utilizes a lot more information in the -->
-<!-- data than a simple comparison between team mates, it falls prone to a number of other caveats that might -->
-<!-- bias the ELO ratings:  -->
+All drivers start with the same initial Elo value (1000 by default). The system then goes through the races
+in chronological order. In each race, every finisher duels every other finisher, using the ratings from
+**before** the race. A driver's Elo changes from all their duels are combined into one update, either
 
-<!-- - Constructor rating is a weak predictor of a car's quality -->
-<!-- - Race-specific quality differences between cars -->
-<!-- - Car developments aligned with driving preferences of a particular driver -->
-<!-- - Inflated race calendars in more recent times -->
+- as the **sum** of all duel changes (default), or
+- as the **average** across duels (checkbox *Average ELO change across duels*).
+
+With the sum, the size of the rating changes depends on how many cars finished, so races with large fields
+count for more than races with small ones. The average removes this effect. Either way, the total amount of
+Elo points among the drivers of a race stays the same, because every duel is zero-sum.
+
+Only drivers who finished the race take part. Drivers who did not finish (DNFs) are excluded entirely and
+their rating stays unchanged, as the reason for a retirement (driver error or mechanical failure) is often
+unclear in the data. This introduces some imprecision: a driver who retires a few laps before the end may
+still be classified and receives a finishing position. This happened, for example, to Max Verstappen in
+Bahrain 2022, who retired with a mechanical problem shortly before the finish but is listed in 19th place.
+In the early years, when drivers sometimes shared cars and appear more than once in a race result, only
+their best finishing position is counted.
+
+**Season length correction.** Modern seasons have more than three times as many races as the early ones,
+so modern drivers get far more rating updates. Optionally, every Elo change of a race in season $y$ is
+multiplied by a season weight
+
+$$
+w_y = \left(\frac{N_{\text{ref}}}{N_y}\right)^{\alpha},
+$$
+
+where $N_y$ is the number of races in season $y$ and $N_{\text{ref}}$ is the average number of races per
+season over all seasons in the data. Races in long seasons therefore count for less than races in short
+seasons. Because all drivers of a race get the same weight, every race stays zero-sum. $\alpha$ sets the
+strength of the correction:
+
+- $\alpha = 0$: no correction (every weight is 1).
+- $\alpha = 0.5$: every season contributes the same amount of random fluctuation to a rating. Consistent
+  performances still move the rating further in a long season than in a short one, reflecting that more
+  races provide more evidence about a driver.
+- $\alpha = 1$: every season carries the same total weight, regardless of how many races it had.
+
+When a season range is selected, the system is computed only on those seasons: every driver starts from the
+initial value at the beginning of the range, regardless of earlier results.
 
 
+### Parameters
+
+| Parameter | Meaning | Default |
+|:--|:--|:--|
+| Initial ELO Value | Rating of every driver before their first race | 1000 |
+| ELO Pot ($A$) | Points at stake in each duel. Also the base of the exponent in $s^d$, so it changes how much a rating difference matters | 10 |
+| $z$ | Rating scale: a difference of $z$ points means odds of $A$ to 1 | 500 |
+| $r$ | Weight of car differences in $k$ (0 = ignore cars) | 3 |
+| Average ELO change across duels | Average instead of sum of the duel changes in a race | off |
+| Season length correction ($\alpha$) | Strength of the season weight $w_y$ (0 = off, 1 = every season counts equally) | 0 |
+
+The window for the constructor rating is fixed at three races before and after each race.
+
+
+### Limitations
+
+While the system uses far more information than a simple teammate comparison, several caveats remain:
+
+- **The constructor rating is a rough proxy for car quality.** It is based on results, so it also reflects the
+  drivers (see above), and it cannot capture strengths at specific tracks or sudden upgrades within
+  the window.
+- **Reliability and DNFs.** Excluding all DNFs means that crashes do not cost a driver anything, while late
+  retirements that are still classified count as normal results.
+- **Changing number of races.** Modern seasons have far more races than early ones, so recent drivers have
+  many more chances to accumulate (or lose) Elo points. This makes comparisons across eras difficult.
+  The season length correction reduces this effect, but cannot remove it entirely: drivers with
+  short careers may still not have had enough races for their rating to reach their true level.
+- **Team dynamics.** Car development tailored to one driver or team orders favouring one driver are not
+  visible in the data.

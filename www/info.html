@@ -2,12 +2,12 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.4.549">
+<meta name="generator" content="quarto-1.5.57">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>quarto-input4415754a</title>
+<title>quarto-input627ee6568e7fdd18</title>
 <style>
 code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
@@ -34,7 +34,7 @@ ul.task-list li input[type="checkbox"] {
 <link href="info_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
 <link href="info_files/libs/bootstrap/bootstrap.min.css" rel="stylesheet" id="quarto-bootstrap" data-mode="light">
 
-  <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
 
 <script type="text/javascript">
@@ -75,52 +75,159 @@ window.Quarto = {
 
 
 
-<p>This simple Elo system works by two drivers competing against each other in a duel (race). In each duel, both drivers contribute a certain amount of their Elo points to a shared pot. Importantly, the stronger driver contributes more points than the weaker one. The driver who has finished the race in front of the other one wins the pot. As consequence, the loser of the duel looses the Elo points he has invested while the winner recovers his investment and gains the opponent’s Elo input. By not only including intra-team duels but also duels between drivers of different constructors, in each race, each driver competes against every other driver in a duel.</p>
-<p>The data used to run this system is provided by <a href="https://www.kaggle.com/rohanrao">Vopani</a> and available on <a href="https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020">Kaggle</a>. Big thanks to him for collecting and sharing the data.</p>
+<p>This app ranks Formula 1 drivers with a simple Elo system. The basic idea: in every race, each driver who finished competes in a <strong>duel</strong> against every other finisher, and whoever finishes ahead wins the duel. Comparing drivers only with their teammates would ignore most of the information in a race result, while comparing them with everybody would mostly reward whoever had the best car. The system therefore uses all duels but weights each one by how strong the two drivers’ cars were. Beating someone in a much faster car earns a lot, and beating someone in a much slower car earns very little.</p>
+<p>The data used to run this system is provided by <a href="https://www.kaggle.com/rohanrao">Vopani</a> and available on <a href="https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020">Kaggle</a>. Big thanks to him for collecting and sharing the data. The Indianapolis 500, which counted towards the World Championship from 1950 to 1960 but was contested by an almost entirely separate field, is excluded.</p>
+<p>The computation has three steps: (1) rate each constructor’s car, (2) compute the Elo change of every duel, and (3) combine the duels of a race into one rating update per driver.</p>
 <section id="constructor-performance-rating" class="level3">
-<h3 class="anchored" data-anchor-id="constructor-performance-rating">Constructor Performance Rating</h3>
-<p>In order to account for the performance differences between cars, I compute a simple constructor rating which is factored in when computing the drivers’ Elo gains and losses from a duel. Specifically, for each race <span class="math inline">\(i\)</span>, I calculate the average finishing position of all cars of a constructor (<span class="math inline">\(TP_{c,i}\)</span>) and set it relative to the total number of cars that have finished the race (<span class="math inline">\(F_i\)</span>). Then a team’s performance rating (<span class="math inline">\(TR_{c,i}\)</span>) in a given race is determined by the average of the team’s relative average finishing position (<span class="math inline">\(\tilde{TP}_{c, i}\)</span>) in the three races before and after the race, as well as the race itself (<span class="math inline">\(\mathcal{W}_i\)</span>). The rating is supposed to reflect the general performance level of a constructor’s car with values closer to zero indicating a strong car and values close to one a weak car.</p>
+<h3 class="anchored" data-anchor-id="constructor-performance-rating">1. Constructor Performance Rating</h3>
+<p>To account for differences between cars, I compute a simple constructor rating. For each race <span class="math inline">\(i\)</span>, I take the average finishing position <span class="math inline">\(TP_{c,i}\)</span> of all cars of constructor <span class="math inline">\(c\)</span> that finished the race and set it relative to the number of classified finishers <span class="math inline">\(F_i\)</span>:</p>
 <p><span class="math display">\[
 \tilde{TP}_{c, i} = \frac{TP_{c, i}}{F_i}
 \]</span></p>
+<p>Because a single race is noisy (a bad strategy, a crash of the lead car), the constructor’s rating <span class="math inline">\(TR_{c,i}\)</span> is the average of this value over a window <span class="math inline">\(\mathcal{W}_{c,i}\)</span> consisting of the race itself and up to three of the constructor’s races before and after it within the same season. The window does not reach into the previous or next season, since cars can change significantly between seasons. Races in which none of the constructor’s cars finished are skipped.</p>
 <p><span class="math display">\[
-\mathcal{W}_i = \left\{ i + k \mid -3 \leq k \leq 3, \text{ and race } i + k \text{ exists} \right\}
+TR_{c, i} = \frac{1}{|\mathcal{W}_{c,i}|} \sum_{m \in \mathcal{W}_{c,i}} \tilde{TP}_{c, m}
 \]</span></p>
-<p><span class="math display">\[
-TR_{c, i} = \frac{1}{|\mathcal{W}_i|} \sum_{j \in \mathcal{W}_i} \tilde{TP}_{c, j}
-\]</span></p>
-<p>Obviously, the constructor rating measure is inherently flawed since a driver’s ability has a direct impact on his team’s rating. However, under the (realistic) assumption that better drivers sort to better teams and vice versa, the team rating overstates/understates the true capacity of a good/bad team. This leads to smaller Elo gains for good drivers and smaller Elo losses for weaker drivers, rendering the results rather conservative. With this argument, I consider the issue “solved”.</p>
+<p>The rating lies between 0 and 1. <strong>Values close to 0 indicate a strong car</strong> (the team’s cars usually finish near the front), values close to 1 a weak car.</p>
+<p>The measure is admittedly imperfect, because a driver’s own results feed into their team’s rating. Under the realistic assumption that better drivers tend to end up in better teams, a strong driver makes their car look better than it is, and a weak driver makes theirs look worse. As a result, strong drivers earn somewhat less for their wins and weak drivers lose somewhat less for their defeats. The ratings are therefore compressed towards the middle: they tend to understate the differences between drivers rather than exaggerate them. Teammate duels are not affected by this, because both drivers share the same car rating.</p>
 </section>
-<section id="driver-vs.-opponent" class="level3">
-<h3 class="anchored" data-anchor-id="driver-vs.-opponent">Driver vs.&nbsp;Opponent</h3>
-<p>In a race, every driver competes against every other driver in a duel. The driver who finishes in front of his opponent wins the duel and the corresponding Elo pot. Every duel has a pot of <span class="math inline">\(A\)</span> elo points, which are contributed by both drivers at different shares, depending on their current Elo ratings <span class="math inline">\(E_{r-1}\)</span>. A driver’s elo input share <span class="math inline">\(s^d_r\)</span> is computed following</p>
+<section id="duel-driver-vs.-opponent" class="level3">
+<h3 class="anchored" data-anchor-id="duel-driver-vs.-opponent">2. Duel: Driver vs.&nbsp;Opponent</h3>
+<p>Each duel is played for a pot of <span class="math inline">\(A\)</span> Elo points. Both drivers pay into the pot, and the <strong>higher-rated driver pays more</strong>. Driver <span class="math inline">\(d\)</span>’s share of the pot against opponent <span class="math inline">\(o\)</span> depends on both drivers’ Elo ratings before the race, <span class="math inline">\(E^d\)</span> and <span class="math inline">\(E^o\)</span>:</p>
 <p><span class="math display">\[
-s^d_i = \frac{A^{(E^d_{i-1} / z)}}{(A^{(E^d_{i-1} / z)} + A^{(E^o_{i-1} / z)})}  
+s^d = \frac{A^{E^d / z}}{A^{E^d / z} + A^{E^o / z}}
+    = \frac{1}{1 + A^{(E^o - E^d)/z}}
 \]</span></p>
-<p>with <span class="math inline">\(d\)</span> and <span class="math inline">\(o\)</span> indicating “driver” and “opponent”, and <span class="math inline">\(z\)</span> reflecting the importance of the competitors’ current Elo rating. As consequence, the change in a driver’s Elo rating after a duel is given by</p>
+<p>This share can be read as the probability the system assigns to <span class="math inline">\(d\)</span> beating <span class="math inline">\(o\)</span>. The parameter <span class="math inline">\(z\)</span> sets the scale of the rating: if <span class="math inline">\(d\)</span> is rated <span class="math inline">\(z\)</span> points higher than <span class="math inline">\(o\)</span>, <span class="math inline">\(d\)</span> pays <span class="math inline">\(A\)</span> times as much into the pot as <span class="math inline">\(o\)</span> (odds of <span class="math inline">\(A\)</span> to 1). Note that <span class="math inline">\(A\)</span> appears twice: as the size of the pot and as the base of the exponent. With <span class="math inline">\(A = 10\)</span> and <span class="math inline">\(z = 400\)</span>, this is exactly the formula used in chess.</p>
+<p>The winner of the duel takes the pot. The Elo change of driver <span class="math inline">\(d\)</span> is</p>
 <p><span class="math display">\[
-\Delta E^d_i = (\mathbf{1}^d_{victory, i} \times A - s^d_i \times A) \times k .
+\Delta E^d = \left(\mathbf{1}^d_{\text{win}} \cdot A - s^d \cdot A\right) \cdot k ,
 \]</span></p>
-<p><span class="math inline">\(k\)</span> factors in the strength of the drivers’ teams and is given by</p>
+<p>where <span class="math inline">\(\mathbf{1}^d_{\text{win}}\)</span> is 1 if <span class="math inline">\(d\)</span> finished ahead of <span class="math inline">\(o\)</span> and 0 otherwise. Without the factor <span class="math inline">\(k\)</span>, the winner would gain exactly what the loser paid in, and the loser would lose their stake. A duel is always zero-sum: whatever <span class="math inline">\(d\)</span> gains, <span class="math inline">\(o\)</span> loses.</p>
+<p><strong>The car factor <span class="math inline">\(k\)</span>.</strong> <span class="math inline">\(k\)</span> scales each duel by how surprising its outcome is, given the two cars. With <span class="math inline">\(R_d\)</span> and <span class="math inline">\(R_o\)</span> the constructor ratings of the two drivers (lower is better):</p>
 <p><span class="math display">\[
 k =
 \begin{cases}
-  \min\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), &amp; \text{if driver of better team has won}  \\
-  \max\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), &amp; \text{if driver of weaker team has won}
+  \min\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), &amp; \text{if the driver of the better car (lower } R\text{) wins}  \\[6pt]
+  \max\left(\frac{R_d^r}{R_d^r + R_o^r}, \frac{R_o^r}{R_d^r + R_o^r}\right), &amp; \text{if the driver of the weaker car (higher } R\text{) wins}
 \end{cases}
 \]</span></p>
-<p>Essentially, each drivers’ team rating is divided by the sum of the team ratings of both competitors. In case the driver of the team with a higher rating wins the duel, the Elo gains of the winner and losses of the loser are weighted by the smaller ratio, leading to smaller Elo changes because the result is expected given the cars’ performance levels. The other way around, if the driver of the weaker team wins, the Elo changes are weighted by the larger ratio, leading to greater increases and reductions in Elo due to the greater achievement of the weaker constructor’s driver/ the poorer performance of the better team’s driver. If two teammates compete against each other, <span class="math inline">\(k\)</span> is always set to <span class="math inline">\(0.5\)</span>. <span class="math inline">\(r\)</span> determines the amount of points that can be gained and lost in unequal duels. With increasing <span class="math inline">\(r\)</span>, drivers who win in dominant cars earn fewer Elo points, while those who lose in inferior machinery lose fewer points. The other way around, when a drivers of a weak team wins a duel, they experience a larger Elo gain, while the losing driver from the stronger team suffers a larger deduction.</p>
+<p>The two fractions add up to 1, so <span class="math inline">\(k\)</span> lies between 0 and 1. If the driver in the better car wins, the result was expected and <span class="math inline">\(k\)</span> is small: the winner gains little and the loser loses little. If the driver in the weaker car wins, <span class="math inline">\(k\)</span> is large and the Elo changes are big, rewarding the achievement of the underdog and penalizing the driver who lost despite having the better car. <strong>Teammates</strong> have the same constructor rating, so <span class="math inline">\(k = 0.5\)</span> for every teammate duel.</p>
+<p>The exponent <span class="math inline">\(r\)</span> controls how strongly car differences matter. With <span class="math inline">\(r = 0\)</span>, every duel has <span class="math inline">\(k = 0.5\)</span> and cars are ignored. The larger <span class="math inline">\(r\)</span>, the closer <span class="math inline">\(k\)</span> moves to 0 or 1 in duels between unequal cars, i.e.&nbsp;the less a win in a dominant car is worth and the more a win in an inferior car is worth.</p>
+<p><strong>Example</strong> (with <span class="math inline">\(A = 10\)</span>, <span class="math inline">\(z = 500\)</span>, <span class="math inline">\(r = 3\)</span>). Driver <span class="math inline">\(d\)</span> is rated 1100, opponent <span class="math inline">\(o\)</span> 1000. <span class="math inline">\(d\)</span> pays <span class="math inline">\(s^d \cdot A = 6.13\)</span> points into the pot, <span class="math inline">\(o\)</span> pays <span class="math inline">\(3.87\)</span>. <span class="math inline">\(d\)</span>’s car has a rating of 0.2, <span class="math inline">\(o\)</span>’s a rating of 0.5, which gives <span class="math inline">\(k = 0.06\)</span> or <span class="math inline">\(k = 0.94\)</span>.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Outcome</th>
+<th style="text-align: right;">Elo change of <span class="math inline">\(d\)</span></th>
+<th style="text-align: right;">Elo change of <span class="math inline">\(o\)</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(d\)</span> (better car) finishes ahead</td>
+<td style="text-align: right;">+0.23</td>
+<td style="text-align: right;">−0.23</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(o\)</span> (weaker car) finishes ahead</td>
+<td style="text-align: right;">−5.76</td>
+<td style="text-align: right;">+5.76</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Same duel between teammates (<span class="math inline">\(k = 0.5\)</span>), <span class="math inline">\(d\)</span> ahead</td>
+<td style="text-align: right;">+1.93</td>
+<td style="text-align: right;">−1.93</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Same duel between teammates (<span class="math inline">\(k = 0.5\)</span>), <span class="math inline">\(o\)</span> ahead</td>
+<td style="text-align: right;">−3.07</td>
+<td style="text-align: right;">+3.07</td>
+</tr>
+</tbody>
+</table>
+<p>The <em>Race Details</em> tab shows these quantities for every duel of a selected driver in a selected race.</p>
 </section>
-<section id="implementation" class="level3">
-<h3 class="anchored" data-anchor-id="implementation">Implementation</h3>
-<p>To compute the Elo system, I iterate through each race, calculate the Elo changes for each driver by either summing up or averaging the Elo gains/losses of each duel a driver participated in, and update their ratings before moving on to the next event. Using averages bears the advantage of eliminating bias arising from different numbers of duels between drivers. Crucially, I only construct duels between drivers who finished the race. Drivers who did not finish (DNFs) are excluded entirely, as the reason for their retirement is often unclear in the data. In the data, DNFs are indicated by missing values in the position column. However, this approach introduces some imprecision: for example, a driver who retires just a few laps before the end may still be assigned a finishing position. This occurred for example with Max Verstappen in Bahrain 2022, where he retired due to mechanical issues shortly before the finish but is still listed in 19th place.</p>
-<!-- While this system allows for inter-constructor competition and thus, utilizes a lot more information in the -->
-<!-- data than a simple comparison between team mates, it falls prone to a number of other caveats that might -->
-<!-- bias the ELO ratings:  -->
-<!-- - Constructor rating is a weak predictor of a car's quality -->
-<!-- - Race-specific quality differences between cars -->
-<!-- - Car developments aligned with driving preferences of a particular driver -->
-<!-- - Inflated race calendars in more recent times -->
+<section id="updating-the-ratings-after-a-race" class="level3">
+<h3 class="anchored" data-anchor-id="updating-the-ratings-after-a-race">3. Updating the Ratings After a Race</h3>
+<p>All drivers start with the same initial Elo value (1000 by default). The system then goes through the races in chronological order. In each race, every finisher duels every other finisher, using the ratings from <strong>before</strong> the race. A driver’s Elo changes from all their duels are combined into one update, either</p>
+<ul>
+<li>as the <strong>sum</strong> of all duel changes (default), or</li>
+<li>as the <strong>average</strong> across duels (checkbox <em>Average ELO change across duels</em>).</li>
+</ul>
+<p>With the sum, the size of the rating changes depends on how many cars finished, so races with large fields count for more than races with small ones. The average removes this effect. Either way, the total amount of Elo points among the drivers of a race stays the same, because every duel is zero-sum.</p>
+<p>Only drivers who finished the race take part. Drivers who did not finish (DNFs) are excluded entirely and their rating stays unchanged, as the reason for a retirement (driver error or mechanical failure) is often unclear in the data. This introduces some imprecision: a driver who retires a few laps before the end may still be classified and receives a finishing position. This happened, for example, to Max Verstappen in Bahrain 2022, who retired with a mechanical problem shortly before the finish but is listed in 19th place. In the early years, when drivers sometimes shared cars and appear more than once in a race result, only their best finishing position is counted.</p>
+<p><strong>Season length correction.</strong> Modern seasons have more than three times as many races as the early ones, so modern drivers get far more rating updates. Optionally, every Elo change of a race in season <span class="math inline">\(y\)</span> is multiplied by a season weight</p>
+<p><span class="math display">\[
+w_y = \left(\frac{N_{\text{ref}}}{N_y}\right)^{\alpha},
+\]</span></p>
+<p>where <span class="math inline">\(N_y\)</span> is the number of races in season <span class="math inline">\(y\)</span> and <span class="math inline">\(N_{\text{ref}}\)</span> is the average number of races per season over all seasons in the data. Races in long seasons therefore count for less than races in short seasons. Because all drivers of a race get the same weight, every race stays zero-sum. <span class="math inline">\(\alpha\)</span> sets the strength of the correction:</p>
+<ul>
+<li><span class="math inline">\(\alpha = 0\)</span>: no correction (every weight is 1).</li>
+<li><span class="math inline">\(\alpha = 0.5\)</span>: every season contributes the same amount of random fluctuation to a rating. Consistent performances still move the rating further in a long season than in a short one, reflecting that more races provide more evidence about a driver.</li>
+<li><span class="math inline">\(\alpha = 1\)</span>: every season carries the same total weight, regardless of how many races it had.</li>
+</ul>
+<p>When a season range is selected, the system is computed only on those seasons: every driver starts from the initial value at the beginning of the range, regardless of earlier results.</p>
+</section>
+<section id="parameters" class="level3">
+<h3 class="anchored" data-anchor-id="parameters">Parameters</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Meaning</th>
+<th style="text-align: left;">Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Initial ELO Value</td>
+<td style="text-align: left;">Rating of every driver before their first race</td>
+<td style="text-align: left;">1000</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">ELO Pot (<span class="math inline">\(A\)</span>)</td>
+<td style="text-align: left;">Points at stake in each duel. Also the base of the exponent in <span class="math inline">\(s^d\)</span>, so it changes how much a rating difference matters</td>
+<td style="text-align: left;">10</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><span class="math inline">\(z\)</span></td>
+<td style="text-align: left;">Rating scale: a difference of <span class="math inline">\(z\)</span> points means odds of <span class="math inline">\(A\)</span> to 1</td>
+<td style="text-align: left;">500</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><span class="math inline">\(r\)</span></td>
+<td style="text-align: left;">Weight of car differences in <span class="math inline">\(k\)</span> (0 = ignore cars)</td>
+<td style="text-align: left;">3</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Average ELO change across duels</td>
+<td style="text-align: left;">Average instead of sum of the duel changes in a race</td>
+<td style="text-align: left;">off</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Season length correction (<span class="math inline">\(\alpha\)</span>)</td>
+<td style="text-align: left;">Strength of the season weight <span class="math inline">\(w_y\)</span> (0 = off, 1 = every season counts equally)</td>
+<td style="text-align: left;">0</td>
+</tr>
+</tbody>
+</table>
+<p>The window for the constructor rating is fixed at three races before and after each race.</p>
+</section>
+<section id="limitations" class="level3">
+<h3 class="anchored" data-anchor-id="limitations">Limitations</h3>
+<p>While the system uses far more information than a simple teammate comparison, several caveats remain:</p>
+<ul>
+<li><strong>The constructor rating is a rough proxy for car quality.</strong> It is based on results, so it also reflects the drivers (see above), and it cannot capture strengths at specific tracks or sudden upgrades within the window.</li>
+<li><strong>Reliability and DNFs.</strong> Excluding all DNFs means that crashes do not cost a driver anything, while late retirements that are still classified count as normal results.</li>
+<li><strong>Changing number of races.</strong> Modern seasons have far more races than early ones, so recent drivers have many more chances to accumulate (or lose) Elo points. This makes comparisons across eras difficult. The season length correction reduces this effect, but cannot remove it entirely: drivers with short careers may still not have had enough races for their rating to reach their true level.</li>
+<li><strong>Team dynamics.</strong> Car development tailored to one driver or team orders favouring one driver are not visible in the data.</li>
+</ul>
 </section>
 
 </main>
@@ -160,18 +267,7 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
     }
     return false;
   }
-  const clipboard = new window.ClipboardJS('.code-copy-button', {
-    text: function(trigger) {
-      const codeEl = trigger.previousElementSibling.cloneNode(true);
-      for (const childEl of codeEl.children) {
-        if (isCodeAnnotation(childEl)) {
-          childEl.remove();
-        }
-      }
-      return codeEl.innerText;
-    }
-  });
-  clipboard.on('success', function(e) {
+  const onCopySuccess = function(e) {
     // button target
     const button = e.trigger;
     // don't keep focus
@@ -203,7 +299,47 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
     }, 1000);
     // clear code selection
     e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
   });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    // For code content inside modals, clipBoardJS needs to be initialized with a container option
+    // TODO: Check when it could be a function (https://github.com/zenorocha/clipboard.js/issues/860)
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp('/' + window.location.host + '/');
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+      }
+    }
   function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
     const config = {
       allowHTML: true,
@@ -238,7 +374,11 @@ window.document.addEventListener("DOMContentLoaded", function (event) {
       try { href = new URL(href).hash; } catch {}
       const id = href.replace(/^#\/?/, "");
       const note = window.document.getElementById(id);
-      return note.innerHTML;
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
     });
   }
   const xrefs = window.document.querySelectorAll('a.quarto-xref');
