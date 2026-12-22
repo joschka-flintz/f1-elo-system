@@ -51,11 +51,11 @@ compute_drivers_elo <- function(data,
   data %<>% mutate(elo = NA, .after = driver_ID)
   
   # create dataframe with drivers' elo to get updated after each race
-  # -> initialized with elo of 1000
+  # -> initialized with elo_start_value
   drivers_elo <-
-    data %>% 
-    distinct(!!sym(driver_ID)) %>% 
-    mutate(elo = 1000,
+    data %>%
+    distinct(!!sym(driver_ID)) %>%
+    mutate(elo = elo_start_value,
            recent_elo_change = NA, 
            !!sym(race_ID) := 0)
   
