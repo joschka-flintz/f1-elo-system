@@ -503,6 +503,35 @@ server <- function(input, output, session) {
                       value = input$season_range)
   })
   
+  # Fixed colors for the plotted drivers: a driver keeps their color as long
+  # as they stay selected; a newly added driver gets the first free color, and
+  # the color of a removed driver becomes free again
+  persistent_colors <- function(selected) {
+    assigned <- character(0)  # named vector: driverRef -> color
+    reactive({
+      sel <- selected()
+      assigned <<- assigned[names(assigned) %in% sel]
+      for (d in setdiff(sel, names(assigned))) {
+        assigned[d] <<- setdiff(palette_11, assigned)[1]
+      }
+      assigned[sel]
+    })
+  }
+
+  # turns driverRef -> color into driver name -> color for the plot legend
+  # (in the order in which the drivers were selected)
+  color_scale <- function(colors, plot_data) {
+    names_lookup <- distinct(plot_data, driverRef, name)
+    color_names <- names_lookup$name[match(names(colors), names_lookup$driverRef)]
+    keep <- !is.na(color_names)
+    scale_color_manual(values = setNames(unname(colors[keep]), color_names[keep]),
+                       breaks = color_names[keep])
+  }
+
+  plot_colors <- persistent_colors(reactive(input$plot_drivers))
+  plot_colors_career <- persistent_colors(reactive(input$plot_drivers_career))
+  #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
   # Update driver options based on selected plot seasons
   observeEvent({
     input$plot_season_range
@@ -592,7 +621,7 @@ server <- function(input, output, session) {
             legend.text = element_text(size = 16)  
             ) +
 
-      scale_color_manual(values = palette_11) +
+      color_scale(plot_colors(), plot_data) +
       scale_x_discrete(breaks = x_ticks)
     
   })
@@ -671,8 +700,8 @@ server <- function(input, output, session) {
             plot.title = element_text(size = 18),     # Plot title
             legend.text = element_text(size = 16)  
       ) +
-      scale_color_manual(values = palette_11)
-    
+      color_scale(plot_colors_career(), plot_data)
+
   })
   
 }
