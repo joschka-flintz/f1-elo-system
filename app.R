@@ -70,7 +70,13 @@ ui <- fluidPage(
     
     mainPanel(
       tabsetPanel(
-        tabPanel("Final Rankings", 
+        tabPanel("Final Rankings",
+                 fluidRow(
+                   column(3,
+                          numericInput("min_races", "Minimum Number of Races",
+                                       value = 1, min = 1, step = 1)
+                          )
+                   ),
                  fluidRow(
                    column(6,
                           h3("Final ELO Ranking"),
@@ -190,23 +196,42 @@ server <- function(input, output, session) {
   # 2. Ranking tables -------------------------------------------------------
   #__________________________________________________________________________
   
+  # number of races each driver has entered (counting races, not entries, so
+  # drivers who shared cars in the same race are only counted once)
+  drivers_n_races <- reactive({
+
+    req(elo_results())
+
+    elo_results()$race_data %>%
+      distinct(driverRef, raceId) %>%
+      count(driverRef, name = "n_races")
+
+  })
+
+  # minimum number of races for the ranking tables (empty input = no filter)
+  min_races <- reactive({
+
+    if (is.na(input$min_races)) 1 else input$min_races
+
+  })
+
   drivers_elo <- reactive({
-    
+
     req(elo_results())  # ensures it's available before proceeding
-    
-    elo_results()$drivers_final_elo %>% 
-    left_join(elo_results()$race_data %>% 
-                count(driverRef) %>% 
-                rename("n_races" = "n"), 
-              by = "driverRef") %>% 
-    left_join(elo_results()$race_data %>% 
-                distinct(driverRef, .keep_all = TRUE) %>% 
-                mutate(name = paste0(forename, " ", surname)) %>% 
+
+    elo_results()$drivers_final_elo %>%
+    left_join(drivers_n_races(), by = "driverRef") %>%
+    left_join(elo_results()$race_data %>%
+                distinct(driverRef, .keep_all = TRUE) %>%
+                mutate(name = paste0(forename, " ", surname)) %>%
                 select(driverRef, name),
-              by = "driverRef") %>% 
-    mutate(elo = round(elo, 2)) %>% 
-    select(Driver = name, ELO = elo, Races = n_races)
-    
+              by = "driverRef") %>%
+    filter(n_races >= min_races()) %>%
+    arrange(-elo) %>%
+    mutate(rank = row_number(),
+           elo = round(elo)) %>%
+    select(Rank = rank, Driver = name, ELO = elo, Races = n_races)
+
   })
   #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
   
@@ -217,20 +242,25 @@ server <- function(input, output, session) {
     elo_results()$race_data %>% 
       group_by(driverRef) %>% 
       mutate(race_number = 1:n(),
-             Driver = paste0(forename, " ", surname),
-             elo = round(elo, 2)) %>%
-      filter(elo == max(elo)) %>% 
-      filter(race_number == max(race_number)) %>% 
-      ungroup() %>% 
-      arrange(-elo) %>% 
-      select(Driver, ELO = elo, Race = race_number)
-    
+             Driver = paste0(forename, " ", surname)) %>%
+      filter(elo == max(elo)) %>%
+      filter(race_number == max(race_number)) %>%
+      ungroup() %>%
+      left_join(drivers_n_races(), by = "driverRef") %>%
+      filter(n_races >= min_races()) %>%
+      arrange(-elo) %>%
+      # round only after finding the peak, so near-equal ratings don't tie
+      mutate(rank = row_number(),
+             elo = round(elo)) %>%
+      select(Rank = rank, Driver, ELO = elo, `Peak at Race` = race_number)
+
   })
-  #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+  #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   
   output$elo_table <- renderDT({
     
-    datatable(drivers_elo(), 
+    datatable(drivers_elo(),
+              rownames = FALSE,
               options = list(#pageLength = 15,
                               bPaginate = FALSE,
                               #fillContainer = TRUE,
@@ -241,7 +271,8 @@ server <- function(input, output, session) {
   
   output$elo_peak_table <- renderDT({
     
-    datatable(drivers_peak_elo(), 
+    datatable(drivers_peak_elo(),
+              rownames = FALSE,
               options = list(#pageLength = 15,
                              bPaginate = FALSE,
                              info = FALSE,
