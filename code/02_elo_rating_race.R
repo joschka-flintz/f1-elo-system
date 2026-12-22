@@ -11,6 +11,7 @@ groundhog::groundhog.library(c("tidyverse", "magrittr", "ggthemes"),
 source("code/compute_team_rating.R")
 source("code/compute_drivers_elo.R")
 source("code/compute_driver_elo_change_in_race.R")
+source("code/compute_season_weights.R")
 
 # color palette
 palette_11 <- c(

@@ -17,7 +17,11 @@
 #' @param avg_elo_change_of_duels if TRUE, computes a driver's average elo 
 #'                                change across all duels in a race. if FALSE,
 #'                                takes the sum of elo changes of all duels in
-#'                                a race   
+#'                                a race
+#' @param season_weight_alpha strength of the season length correction, see
+#'                            compute_season_weights(). 0 = no correction
+#' @param n_ref reference season length for the season weights. If NULL, the
+#'              average number of races per season in data is used
 
 compute_drivers_elo <- function(data,
                                 race_ID = "raceId",
@@ -28,6 +32,8 @@ compute_drivers_elo <- function(data,
                                 z = 800,
                                 r = 2,
                                 avg_elo_change_of_duels = FALSE,
+                                season_weight_alpha = 0,
+                                n_ref = NULL,
                                 ...) {
   
   # Compute Constructors' Performances
@@ -47,6 +53,12 @@ compute_drivers_elo <- function(data,
                               ...)
   #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   
+  # weights that correct for differing numbers of races per season
+  season_weights <- compute_season_weights(data = data,
+                                           race_ID = race_ID,
+                                           alpha = season_weight_alpha,
+                                           n_ref = n_ref)
+
   # create empty column for elo rating
   data %<>% mutate(elo = NA, .after = driver_ID)
   
@@ -70,7 +82,11 @@ compute_drivers_elo <- function(data,
     
     # filter out one race at a time
     data_race <- data %>% filter(!!sym(race_ID) == race)
-    
+
+    # weight of the race's season
+    race_season_weight <-
+      season_weights$season_weight[season_weights$year == data_race$year[1]]
+
     # keep only those drivers that have finished the race
     # -> keep only best position of drivers who have finished multiple times 
     df_race_finished <-
@@ -100,6 +116,7 @@ compute_drivers_elo <- function(data,
                                             z = z,
                                             r = r,
                                             elo_pot = elo_pot,
+                                            season_weight = race_season_weight,
                                             output_df = FALSE)
         
         # set sum of gained elo points relative to the number of duels
@@ -160,7 +177,8 @@ compute_drivers_elo <- function(data,
   output <-
     list(
       drivers_final_elo = drivers_elo %>% arrange(-elo),
-      race_data = final_data
+      race_data = final_data,
+      season_weights = season_weights
     )
   
   return(output)

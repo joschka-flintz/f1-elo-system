@@ -12,6 +12,8 @@
 #' @param z parameter for importance of current elo rating for drivers' elo 
 #'          input share 
 #' @param r parameter for importance of inter-team comparisons in elo rating
+#' @param season_weight weight of the race's season (see
+#'                      compute_season_weights()) that scales all elo changes
 
 compute_driver_elo_change_in_race <- function(driver,
                                               race_data,
@@ -21,6 +23,7 @@ compute_driver_elo_change_in_race <- function(driver,
                                               z = 800,
                                               r = 2,
                                               elo_pot = 10,
+                                              season_weight = 1,
                                               output_df = TRUE) {
   
   
@@ -114,9 +117,10 @@ compute_driver_elo_change_in_race <- function(driver,
       }
       
       # change in elo of driver from this duel
+      # -> scaled by the season weight
       #_______________________________________
-      driver_elo_delta <- 
-        (driver_won * elo_pot - driver_elo_input) * K
+      driver_elo_delta <-
+        (driver_won * elo_pot - driver_elo_input) * K * season_weight
       #_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       
       # Output
@@ -137,6 +141,7 @@ compute_driver_elo_change_in_race <- function(driver,
             opponent_elo_input = opponent_elo_input,
             driver_position = driver_position,
             opponent_position = opponent_position,
+            season_weight = season_weight,
             driver_elo_delta = driver_elo_delta
           )
         

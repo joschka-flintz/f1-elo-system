@@ -15,6 +15,11 @@ data_base <- readRDS("data/processed/race_data.rds")
 source("code/compute_team_rating.R")
 source("code/compute_driver_elo_change_in_race.R")
 source("code/compute_drivers_elo.R")
+source("code/compute_season_weights.R")
+
+# reference season length for season weights: average number of races per
+# season in the full data, so weights do not depend on the selected range
+n_ref_season <- mean(compute_season_weights(data_base)$n_races)
 
 # color palette
 palette_11 <- c(
@@ -58,6 +63,8 @@ ui <- fluidPage(
       numericInput("z", "z (ELO weight)", value = 500, min = 100, max = 2000),
       numericInput("r", "r (Inter-team comparison)", value = 3, min = 1, max = 10),
       checkboxInput("avg_change", "Average ELO change across duels", value = FALSE),
+      sliderInput("season_alpha", "Season length correction (α)",
+                  min = 0, max = 1, value = 0, step = 0.1),
       actionButton("run", "Run ELO System")
     ),
     
@@ -171,7 +178,9 @@ server <- function(input, output, session) {
       elo_pot = input$elo_pot,
       z = input$z,
       r = input$r,
-      avg_elo_change_of_duels = input$avg_change
+      avg_elo_change_of_duels = input$avg_change,
+      season_weight_alpha = input$season_alpha,
+      n_ref = n_ref_season
     )
     
   })
@@ -328,14 +337,18 @@ server <- function(input, output, session) {
           elo_data = selected_elo_data,
           z = input$z,
           r = input$r,
-          elo_pot = input$elo_pot
+          elo_pot = input$elo_pot,
+          season_weight =
+            elo_results()$season_weights %>%
+            filter(year == input$detail_season) %>%
+            pull(season_weight)
         )
       
       # make table nicer
       #__________________
       drivers_elo_change %<>%
         mutate(
-          across(c(driver_team_rating, opponent_team_rating),
+          across(c(driver_team_rating, opponent_team_rating, season_weight),
                  ~ round(.x, 3)),
           across(c(driver_elo, opponent_elo, driver_elo_input, 
                    opponent_elo_input, driver_elo_delta),
@@ -353,7 +366,8 @@ server <- function(input, output, session) {
                   by = c("opponent" = "driverRef")) %>% 
         select(driver_name, driver_team_rating, driver_elo, driver_elo_input,
                opponent_name, opponent_team_rating, opponent_elo, opponent_elo_input,
-               driver_position, opponent_position, driver_elo_delta)
+               driver_position, opponent_position, season_weight,
+               driver_elo_delta)
       
       datatable(drivers_elo_change,
                 options = list(bPaginate = FALSE,
@@ -367,7 +381,7 @@ server <- function(input, output, session) {
                              "Opponent", "Opponent<br>Team Rating", "Opponent<br>Elo",
                              "Opponent<br>Elo Input",
                              "Driver<br>Position", "Opponent<br>Position",
-                             "Driver<br>Elo Change"))
+                             "Season<br>Weight", "Driver<br>Elo Change"))
     })
   })
   #____________________________________________________________________
