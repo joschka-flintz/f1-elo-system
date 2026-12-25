@@ -10,8 +10,11 @@ is the greatest Formula 1 driver of all time.
 The data covers all World Championship Grand Prix from 1950 to 2026 (sprint races and the
 Indianapolis 500 of 1950–1960 are excluded).
 
-- **1950–2024:** provided by [Vopani](https://www.kaggle.com/rohanrao) and available on [Kaggle](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020). Big thanks to him for collecting and sharing the data. `code/01_data_prep.R` turns the raw CSV files into `data/processed/race_data.rds`.
-- **2025–2026:** taken from the race reports on [Wikipedia](https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship), brought into the same format (same columns, driver, constructor and circuit IDs) and appended to `race_data.rds`. The 2025–2026 data is also stored separately in `data/processed/race_data_2025_2026.rds`. The script used to collect it is not part of this repository.
+- **1950–2024:** provided by [Vopani](https://www.kaggle.com/rohanrao) and available on [Kaggle](https://www.kaggle.com/datasets/rohanrao/formula-1-world-championship-1950-2020). Big thanks to him for collecting and sharing the data.
+- **2025–2026:** taken from the race reports on [Wikipedia](https://en.wikipedia.org/wiki/2026_Formula_One_World_Championship) and brought into the same format (same columns, driver, constructor and circuit IDs). Stored in `data/processed/race_data_2025_2026.rds`. The script used to collect it is not part of this repository.
+
+`code/01_data_prep.R` turns the raw Kaggle CSV files into race-level data, appends the 2025–2026 seasons
+and saves the result as `data/processed/race_data_final.rds`, which the app and the analysis scripts use.
 
 ## App
 
