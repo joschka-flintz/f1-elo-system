@@ -50,12 +50,12 @@ elo_output <- compute_drivers_elo(data_base,
                                   driver_ID = "driverRef",
                                   constructor_ID = "constructorRef",
                                   elo_start_value = 1000,
-                                  elo_pot = 20,
+                                  elo_pot = 10,
                                   z = 500,
                                   r = 3,
                                   j = 3,
                                   only_top_2 = FALSE,
-                                  avg_elo_change_of_duels = TRUE)
+                                  avg_elo_change_of_duels = FALSE)
 
 # final elo standing
 drivers_elo <- elo_output$drivers_final_elo
@@ -94,8 +94,9 @@ sum(drivers_elo_change$driver_elo_delta)
 drivers_elo %>% 
   filter(row_number() <= 20) %>% 
   left_join(data %>% 
-             # filter(!is.na(position)) %>% 
-              count(driverRef) %>% 
+             # filter(!is.na(position)) %>%
+              distinct(driverRef, raceId) %>%
+              count(driverRef) %>%
               rename("n_races" = "n"), 
             by = "driverRef") %>% 
   left_join(data %>% 
@@ -108,9 +109,11 @@ drivers_elo %>%
 # Peak Elo Ratings
 data %>% 
   group_by(driverRef) %>% 
-  mutate(race_number = 1:n()) %>%
-  filter(elo == max(elo)) %>% 
-  filter(race_number == max(race_number)) %>% 
+  # number races, not rows: drivers who shared cars appear twice per race
+  mutate(race_number = match(raceId, unique(raceId))) %>%
+  filter(elo == max(elo)) %>%
+  filter(race_number == max(race_number)) %>%
+  slice(1) %>%  # one row per driver if cars were shared in that race
   ungroup() %>% 
   arrange(-elo) %>% 
   #filter(row_number() <= 15) %>% 
@@ -132,9 +135,9 @@ drivers_elo %>%
 # final standing (with a bit of recency bias)
 drivers_of_interest <- 
   c("max_verstappen", "hamilton", "alonso", "michael_schumacher",
-    "fangio", "clark", "hunt", "vettel", "lauda", "senna", "moss")
+    "fangio", "senna")
 code <-
-  c("VER", "HAM", "ALO", "MSC", "FAN", "CLA", "HNT", "VET", "LAU", "SEN", "MOS")
+  c("VER", "HAM", "ALO", "MSC", "FAN", "SEN")
 
 data %>% 
   filter(driverRef %in% drivers_of_interest) %>% 
@@ -142,7 +145,7 @@ data %>%
                    code = code),
             by = "driverRef") %>% 
   group_by(driverRef) %>% 
-  mutate(race_number = 1:n()) %>%
+  mutate(race_number = match(raceId, unique(raceId))) %>%
   ggplot() +
   geom_line(aes(x = race_number, y = elo, color = code)) +
   own_theme +

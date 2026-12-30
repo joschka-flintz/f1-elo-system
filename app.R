@@ -284,10 +284,12 @@ server <- function(input, output, session) {
     
     elo_results()$race_data %>% 
       group_by(driverRef) %>% 
-      mutate(race_number = 1:n(),
+      # number races, not rows: drivers who shared cars appear twice per race
+      mutate(race_number = match(raceId, unique(raceId)),
              Driver = paste0(forename, " ", surname)) %>%
       filter(elo == max(elo)) %>%
       filter(race_number == max(race_number)) %>%
+      slice(1) %>%  # one row per driver if cars were shared in that race
       ungroup() %>%
       left_join(drivers_n_races(), by = "driverRef") %>%
       filter(n_races >= min_races()) %>%
@@ -663,7 +665,8 @@ server <- function(input, output, session) {
       filter(driverRef %in% input$plot_drivers_career) %>%
       mutate(name = paste(forename, surname)) %>% 
       group_by(name) %>% 
-      mutate(race_number = 1:n()) %>% 
+      # number races, not rows: drivers who shared cars appear twice per race
+      mutate(race_number = match(raceId, unique(raceId))) %>%
       ungroup()
     
     elo_race_zero <-
